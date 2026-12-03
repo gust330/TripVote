@@ -121,7 +121,3 @@ export function localCommand(code, action, input) {
   localStorage.setItem(storageKey(code), JSON.stringify(room))
   return room
 }
-
-export function localRoomExists(code) {
-  return code === 'demo' || Boolean(localStorage.getItem(storageKey(code)))
-}

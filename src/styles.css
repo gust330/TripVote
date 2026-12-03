@@ -99,7 +99,7 @@ h3 { font-size: 1.06rem; }
 
 .welcome { min-height: 100dvh; display: grid; align-items: center; padding: 28px clamp(16px, 5vw, 65px); background: radial-gradient(ellipse at 70% 20%, #18292c, transparent 70%); }
 .welcome-inner { width: min(100%, 1120px); margin-inline: auto; }
-.welcome-inner .brand { margin: 0 0 17px 2px; }
+.welcome-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 17px 2px; }
 .welcome-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .9fr); min-height: 445px; overflow: hidden; border: 1px solid var(--line); border-radius: 23px; background: var(--shell); box-shadow: var(--shadow); }
 .welcome-copy { align-self: center; min-width: 0; padding: clamp(24px, 4vw, 56px); }
 .welcome-copy h1 { font-size: clamp(2.15rem, 4vw, 3.6rem); line-height: 1; letter-spacing: -.05em; text-wrap: pretty; }
@@ -299,3 +299,8 @@ legend { padding: 0; margin-bottom: 7px; }
 @media (prefers-reduced-motion: reduce) {
   .entry-motion, .spinner, dialog[open] { animation: none; }
 }
+
+.welcome-copy .action-form { max-width: 360px; margin-top: 20px; }
+.welcome-copy .action-form .muted { margin-top: 0; font-size: .82rem; }
+.welcome-copy .action-form .form-actions { justify-content: flex-start; }
+.account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

@@ -22,35 +22,42 @@ export function DashboardHeader({ title, children }) {
   return <header className="topbar"><p>{title}</p>{children}</header>
 }
 
-export function Home({ onCreate, onEnter, badInvite }) {
+export function Welcome({ title, description, actions, children }) {
+  return <main className="welcome" id="trip-content">
+    <div className="welcome-inner">
+      <header className="welcome-header"><Brand />{actions}</header>
+      <section className="welcome-card" aria-labelledby="home-title">
+        <div className="welcome-copy">
+          <h1 id="home-title">{title}</h1>
+          <p className="muted">{description}</p>
+          {children}
+        </div>
+        <div className="welcome-art" aria-hidden="true">
+          <img src={coastArt} alt="" width="768" height="512" fetchpriority="high" />
+        </div>
+      </section>
+    </div>
+  </main>
+}
+
+export function Home({ onCreate, onEnter, badInvite, account, actions }) {
   const [dialog, setDialog] = useState(null)
-  const [recent] = useState(recentTrip)
+  const [recent] = useState(() => recentTrip(account))
   const close = () => setDialog(null)
 
   return <>
-    <main className="welcome" id="trip-content">
-      <div className="welcome-inner">
-        <Brand />
-        <section className="welcome-card" aria-labelledby="home-title">
-          <div className="welcome-copy">
-            <h1 id="home-title">A viagem começa<br /> em grupo.</h1>
-            <p className="muted">Juntem as preferências de todos e planeiem a viagem depois de escolherem o destino.</p>
-            <div className="hero-actions">
-              <button className="button primary" onClick={() => setDialog({ mode: 'create', code: newId() })}>
-                <Plus size={19} aria-hidden="true" /> Criar grupo
-              </button>
-              <button className="button ghost" onClick={() => setDialog({ mode: 'join' })}>
-                <Users size={18} aria-hidden="true" /> Entrar num grupo
-              </button>
-            </div>
-            {badInvite && <p className="error" role="alert">Este convite tem um formato inválido. Confirma o link com o grupo.</p>}
-          </div>
-          <div className="welcome-art" aria-hidden="true">
-            <img src={coastArt} alt="" width="768" height="512" fetchpriority="high" />
-          </div>
-        </section>
+    <Welcome title={<>A viagem começa<br /> em grupo.</>}
+      description="Juntem as preferências de todos e planeiem a viagem depois de escolherem o destino." actions={actions}>
+      <div className="hero-actions">
+        <button className="button primary" onClick={() => setDialog({ mode: 'create', code: newId() })}>
+          <Plus size={19} aria-hidden="true" /> Criar grupo
+        </button>
+        <button className="button ghost" onClick={() => setDialog({ mode: 'join' })}>
+          <Users size={18} aria-hidden="true" /> Entrar num grupo
+        </button>
       </div>
-    </main>
+      {badInvite && <p className="error" role="alert">Este convite tem um formato inválido. Confirma o link com o grupo.</p>}
+    </Welcome>
     {dialog?.mode === 'create' && <Dialog title="Criar grupo" onClose={close}>
       <ActionForm onCancel={close} label="Criar grupo" onSave={async form => {
         const room = await roomCommand(dialog.code, 'create', { name: form.get('name').trim(), person: form.get('person').trim() })

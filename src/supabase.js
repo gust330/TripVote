@@ -1,8 +1,6 @@
-import { localCommand, localRoomExists } from './demo.js'
+import { localCommand } from './demo.js'
+import { supabase } from './auth.js'
 
-const url = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/$/, '')
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY
-export const shared = Boolean(url && key)
 const codePattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const legacyPattern = /^[a-z0-9]{6}$/i
 export const newId = () => crypto.randomUUID()
@@ -15,45 +13,45 @@ export function parseCode(value) {
 }
 
 export const archiveCode = code => legacyPattern.test(code)
-export const isLocal = code => code === 'demo' || !shared
+export const isLocal = code => code === 'demo'
 export const inviteLink = code => location.origin + location.pathname + '#room=' + code
-const identityKey = code => 'tripvote:v2:member:' + code
-const recentKey = 'tripvote:v2:recent'
+const legacyKey = code => 'tripvote:v2:member:' + code
+const recentKey = account => 'tripvote:account:recent:' + account
 
-export function knownMember(code) {
-  return isLocal(code) ? localRoomExists(code) : Boolean(localStorage.getItem(identityKey(code)))
+function readStored(key) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
 }
 
-export function recentTrip() {
+export function recentTrip(account) {
   try {
-    const trip = JSON.parse(localStorage.getItem(recentKey))
+    const trip = JSON.parse(readStored(recentKey(account)))
     return typeof trip?.name === 'string' && typeof trip?.code === 'string' && parseCode(trip.code) === trip.code ? trip : null
   } catch {
     return null
   }
 }
 
-export function rememberTrip(room) {
-  if (room.code === 'demo') return
+export function rememberTrip(room, account) {
+  if (room.code === 'demo' || !account) return
   try {
-    localStorage.setItem(recentKey, JSON.stringify({ code: room.code, name: room.name }))
+    localStorage.setItem(recentKey(account), JSON.stringify({ code: room.code, name: room.name }))
   } catch {
     // Recents should not prevent a successfully opened trip from rendering.
   }
 }
 
 async function rpc(name, body) {
-  const response = await fetch(url + '/rest/v1/rpc/' + name, {
-    method: 'POST',
-    headers: { apikey: key, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(12000)
-  })
-  if (response.status === 404) throw new Error('setup')
-  if (response.status === 429) throw new Error('rate')
-  const result = await response.json()
-  if (!response.ok) throw new Error(result?.code === 'P0001' ? result.message : 'connection')
-  return result
+  if (!supabase) throw new Error('setup')
+  const { data, error, status } = await supabase.rpc(name, body).abortSignal(AbortSignal.timeout(12000))
+  if (!error) return data
+  if (status === 404) throw new Error('setup')
+  if (status === 429) throw new Error('rate')
+  if (status === 401) throw new Error('sign_in')
+  throw new Error(error.code === 'P0001' ? error.message : 'connection')
 }
 
 export async function roomCommand(code, action, data = {}) {
@@ -61,18 +59,17 @@ export async function roomCommand(code, action, data = {}) {
     const execute = () => localCommand(code, action, data)
     return navigator.locks ? navigator.locks.request('tripvote:' + code, execute) : execute()
   }
-  const storage = identityKey(code)
-  let credential = localStorage.getItem(storage)
-  if (!credential && ['create', 'join'].includes(action)) {
-    credential = newId()
-    localStorage.setItem(storage, credential)
+  const parameters = { p_code: code, p_action: action, p_data: data }
+  const legacy = action === 'read' && readStored(legacyKey(code))
+  if (legacy && codePattern.test(legacy)) parameters.p_legacy_credential = legacy
+  const room = await rpc('tripvote_room', parameters)
+  if (room.linkedLegacy) {
+    try { localStorage.removeItem(legacyKey(code)) } catch { /* The server has already consumed this credential. */ }
   }
-  if (!credential) throw new Error('membership')
-  return rpc('tripvote_room', { p_code: code, p_credential: credential, p_action: action, p_data: data })
+  return room
 }
 
 export function getArchive(code) {
-  if (!shared) throw new Error('setup')
   return rpc('tripvote_archive', { p_code: code })
 }
 
@@ -80,6 +77,9 @@ const messages = {
   not_found: 'Não encontrámos esta viagem ou este registo. Confirma o convite e tenta novamente.',
   membership: 'Entra com o teu nome para aceder a esta viagem.',
   forbidden: 'Esta ação está reservada ao organizador ou a quem criou o registo.',
+  sign_in: 'Entra com o teu email para continuar.',
+  email_send: 'Não foi possível enviar o código. Confirma o email e tenta novamente.',
+  otp_invalid: 'O código é inválido ou expirou. Confirma o código ou pede outro.',
   invalid_invite: 'Cola o link completo ou confirma o código com quem te convidou.',
   invalid: 'Revê os campos e tenta novamente.',
   room_full: 'Esta viagem já tem 32 participantes.',

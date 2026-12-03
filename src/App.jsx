@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CalendarDays, Check, ClipboardList, House, MapPin, Plus, ReceiptText, SlidersHorizontal, Ticket, Users } from 'lucide-react'
 import { ActionForm, Avatars, Dialog, SectionHeading, ShareDialog, Spinner } from './ui.jsx'
+import { supabase } from './auth.js'
+import { Login, SignOutButton } from './Login.jsx'
 import { DashboardFrame, DashboardHeader, Home } from './Dashboard.jsx'
 import { destinationArt } from './destinations.js'
 import { Preferences, PreferenceResults } from './Decision.jsx'
 import { Plan, PlanOverview } from './TripPlan.jsx'
 import { dateRange } from './planning.js'
-import { archiveCode, errorMessage, getArchive, isLocal, knownMember, parseCode, rememberTrip, roomCommand } from './supabase.js'
+import { archiveCode, errorMessage, getArchive, isLocal, parseCode, rememberTrip, roomCommand } from './supabase.js'
 import './styles.css'
 
 const readHash = () => location.hash ? parseCode(location.hash) : ''
@@ -41,7 +43,7 @@ function Archive({ data }) {
 const preferencePages = [['preferencias', 'Preferências', SlidersHorizontal]]
 const planPages = [['visao', 'Visão geral', House], ['roteiro', 'Roteiro', CalendarDays], ['reservas', 'Reservas', Ticket], ['tarefas', 'Checklist', ClipboardList], ['despesas', 'Despesas', ReceiptText], ...preferencePages]
 
-function Room({ room, onCommand, onHome, stale, refresh }) {
+function Room({ room, onCommand, onHome, stale, refresh, actions }) {
   const [page, setPage] = useState('')
   const [share, setShare] = useState(false)
   const [members, setMembers] = useState(false)
@@ -73,6 +75,7 @@ function Room({ room, onCommand, onHome, stale, refresh }) {
       {local && <span className="mode-label">{demo ? 'Viagem de exemplo' : 'Modo local'}</span>}
       <button className="button ghost top-group" onClick={() => setMembers(true)}><Users size={17} aria-hidden="true" /> Grupo <span className="button-count">{memberCount}</span></button>
       {!local && <button className="button primary" onClick={() => setShare(true)}><Plus size={17} aria-hidden="true" /> Convidar</button>}
+      {actions}
     </DashboardHeader>
     <main className="main-content room-main" id="trip-content" tabIndex={-1}>
       {stale && <div className="sync-warning" role="status">A ligação ao grupo falhou. A mostrar a última versão.<button className="text-link" onClick={refresh}>Atualizar</button></div>}
@@ -98,7 +101,7 @@ function Room({ room, onCommand, onHome, stale, refresh }) {
       <ul className="member-list">{room.members.map(member => <li key={member.id}><Avatars members={[member]} /><strong>{member.name}</strong>
         {member.id === room.host && <span className="badge">Organizador</span>}{member.id === room.me && <span className="badge">Tu</span>}
       </li>)}</ul>
-      {organizer && !local && <p className="muted">O acesso de organizador fica guardado neste navegador.</p>}
+      {organizer && !local && <p className="muted">O acesso de organizador está associado à tua conta.</p>}
       {!local && <div className="form-actions"><button className="button primary" onClick={() => { setMembers(false); setShare(true) }}>Convidar amigos</button></div>}
     </Dialog>}
   </DashboardFrame>
@@ -106,11 +109,8 @@ function Room({ room, onCommand, onHome, stale, refresh }) {
 
 export default function App() {
   const [hash, setHash] = useState(() => location.hash)
+  const [session, setSession] = useState(supabase ? undefined : null)
   const code = parseCode(hash)
-  const [load, setLoad] = useState({ status: 'loading', code })
-  const [attempt, setAttempt] = useState(0)
-  const [staleCode, setStaleCode] = useState('')
-  const room = load.code === code && load.status === 'room' ? load.room : null
 
   useEffect(() => {
     function syncRoute() { setHash(location.hash) }
@@ -118,8 +118,27 @@ export default function App() {
     return () => removeEventListener('hashchange', syncRoute)
   }, [])
 
+  useEffect(() => {
+    if (!supabase) return
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, next) => setSession(next))
+    return () => subscription.unsubscribe()
+  }, [])
+
+  if (code === 'demo') return <Planner key="demo" hash={hash} setHash={setHash} />
+  const account = session?.user?.id
+  if (!account) return <Login pending={session === undefined} invited={Boolean(code)} />
+  return <Planner key={account} account={account} hash={hash} setHash={setHash} actions={<SignOutButton />} />
+}
+
+function Planner({ account, hash, setHash, actions }) {
+  const code = parseCode(hash)
+  const [load, setLoad] = useState({ status: 'loading', code })
+  const [attempt, setAttempt] = useState(0)
+  const [staleCode, setStaleCode] = useState('')
+  const room = load.code === code && load.status === 'room' ? load.room : null
+
   function update(room) {
-    rememberTrip(room)
+    rememberTrip(room, account)
     setLoad(current => current.code === room.code && current.room?.revision > room.revision ? current : { status: 'room', code: room.code, room })
     setStaleCode('')
   }
@@ -134,13 +153,9 @@ export default function App() {
           const data = await getArchive(code)
           if (!data) throw new Error('not_found')
           if (live) setLoad({ status: 'archive', code, data })
-        } else if (knownMember(code)) {
+        } else {
           const data = await roomCommand(code, 'read')
           if (live) update(data)
-        } else if (isLocal(code)) {
-          throw new Error('not_found')
-        } else if (live) {
-          setLoad({ status: 'join', code })
         }
       } catch (error) {
         if (live) setLoad(error.message === 'membership' ? { status: 'join', code } : { status: 'error', code, error })
@@ -187,11 +202,11 @@ export default function App() {
     window.scrollTo(0, 0)
   }
 
-  if (!code) return <Home badInvite={new URLSearchParams(hash.slice(1)).has('room')} onCreate={data => {
+  if (!code) return <Home account={account} actions={actions} badInvite={new URLSearchParams(hash.slice(1)).has('room')} onCreate={data => {
     update(data)
     route(data.code)
   }} onEnter={route} />
-  if (room) return <Room key={room.code} room={room} stale={staleCode === code} refresh={refresh} onHome={() => route('')}
+  if (room) return <Room key={room.code} room={room} actions={actions} stale={staleCode === code} refresh={refresh} onHome={() => route('')}
     onCommand={async (action, data) => {
       try {
         const next = await roomCommand(code, action, data)
@@ -200,7 +215,7 @@ export default function App() {
       catch (error) { if (['conflict', 'decided', 'not_found'].includes(error.message)) await refresh(); throw error }
     }} />
   return <DashboardFrame onHome={() => route('')}>
-    <DashboardHeader title="Viagem partilhada"><button className="button ghost" onClick={() => route('')}>Início</button></DashboardHeader>
+    <DashboardHeader title="Viagem partilhada"><button className="button ghost" onClick={() => route('')}>Início</button>{actions}</DashboardHeader>
     <main className="main-content" id="trip-content" tabIndex={-1}>{load.code === code && load.status === 'archive' ? <Archive data={load.data} /> :
       <RoomGate code={code} state={load.code === code ? load : { status: 'loading' }}
         onJoin={async (target, person) => {
